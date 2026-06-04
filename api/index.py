@@ -230,7 +230,6 @@ def setup_page_html(host):
     h += "<div class='acts'>"
     h += "<button class='btn bp' onclick=\"doWH(&quot;set&quot;)\">&#x2705; Set Webhook (start bot)</button>"
     h += "<button class='btn bs' onclick=\"doWH(&quot;info&quot;)\">&#x2139;&#xFE0F; Webhook Info</button>"
-    h += "<button class='btn bd' onclick=\"doWH(&quot;delete&quot;)\">&#x1F5D1; Delete Webhook</button>"
     h += "</div><div id='result'></div>"
     h += "</div>"
 
@@ -286,9 +285,6 @@ def setup():
             if r.get("ok"):
                 return jsonify({"ok": True, "message": f"Webhook set to {webhook_url}"})
             return jsonify({"ok": False, "message": str(r.get("description", r))})
-        elif action_type == "delete":
-            r = requests.get(f"{API}/deleteWebhook", timeout=10).json()
-            return jsonify({"ok": r.get("ok", False), "message": "Webhook deleted" if r.get("ok") else str(r)})
         elif action_type == "info":
             r = requests.get(f"{API}/getWebhookInfo", timeout=10).json()
             info = r.get("result", {})
