@@ -45,6 +45,52 @@ def action(chat_id, act="upload_document"):
     requests.post(f"{API}/sendChatAction", json={"chat_id": chat_id, "action": act}, timeout=5)
 
 
+TIKTOK_DOMAINS = ("tiktok.com", "vm.tiktok.com", "vt.tiktok.com")
+
+
+def is_tiktok(url):
+    return any(d in url for d in TIKTOK_DOMAINS)
+
+
+def tiktok_dl(url):
+    """
+    Use tikwm.com free API — bypasses TikTok CDN IP blocks that affect Vercel.
+    Returns dict with url, title, size or None on failure.
+    """
+    r = requests.post(
+        "https://www.tikwm.com/api/",
+        data={"url": url, "hd": 1},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=12,
+    )
+    data = r.json()
+    if data.get("code") == 0 and data.get("data"):
+        d = data["data"]
+        return {
+            "url":   d.get("hdplay") or d.get("play"),
+            "audio": d.get("music"),
+            "title": d.get("title") or "TikTok Video",
+            "size":  d.get("size", 0),
+        }
+    return None
+
+
+def send_video_url(chat_id, video_url, caption, audio_only=False):
+    """Send a direct media URL to Telegram — Telegram downloads it, no Vercel proxy needed."""
+    if audio_only:
+        r = requests.post(f"{API}/sendAudio", json={
+            "chat_id": chat_id, "audio": video_url,
+            "caption": caption, "parse_mode": "Markdown",
+        }, timeout=30)
+    else:
+        r = requests.post(f"{API}/sendVideo", json={
+            "chat_id": chat_id, "video": video_url,
+            "caption": caption, "parse_mode": "Markdown",
+            "supports_streaming": True,
+        }, timeout=30)
+    return r.json().get("ok", False)
+
+
 def get_info(url):
     import yt_dlp
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
@@ -97,6 +143,17 @@ def process(update):
             return
         action(chat_id, "typing")
         try:
+            # TikTok info via tikwm.com
+            if is_tiktok(arg):
+                result = tiktok_dl(arg)
+                if result:
+                    size_mb = result["size"] / 1024 / 1024
+                    send(chat_id,
+                        f"📹 *{result['title'][:80]}*\n\n"
+                        f"🌐 Site: `TikTok`\n"
+                        f"📦 Size: `{size_mb:.2f} MB`"
+                    )
+                    return
             info = get_info(arg)
             d = int(info.get("duration") or 0)
             m, s = divmod(d, 60)
@@ -119,6 +176,24 @@ def process(update):
         audio_only = cmd == "audio"
         action(chat_id)
         send(chat_id, "⏳ Downloading, please wait…")
+
+        # ── TikTok: use tikwm.com (bypasses CDN IP blocks) ──────────────
+        if is_tiktok(arg):
+            try:
+                result = tiktok_dl(arg)
+                if not result:
+                    send(chat_id, "❌ Could not fetch TikTok video. The video may be private or deleted.")
+                    return
+                media_url = result["audio"] if audio_only else result["url"]
+                caption = f"🎵 {result['title'][:60]}\n\n_via TG MediaDL Bot_"
+                ok = send_video_url(chat_id, media_url, caption, audio_only)
+                if not ok:
+                    send(chat_id, "❌ Telegram could not download the video. It may have expired. Try again.")
+            except Exception as e:
+                send(chat_id, f"❌ Error: `{str(e)[:250]}`")
+            return
+
+        # ── All other sites: download via yt-dlp ────────────────────────
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 path, info = download_media(arg, tmp, audio_only)
