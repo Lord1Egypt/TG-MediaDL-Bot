@@ -93,7 +93,11 @@ def send_video_url(chat_id, video_url, caption, audio_only=False):
 
 def get_info(url):
     import yt_dlp
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+    opts = {
+        "quiet": True, "no_warnings": True, "noplaylist": True,
+        "extractor_args": {"youtube": {"player_client": ["ios", "android", "tv_embedded"]}},
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(url, download=False)
 
 
@@ -108,6 +112,7 @@ def download_media(url, tmpdir, audio_only=False):
     opts = {
         "quiet": True, "no_warnings": True, "noplaylist": True,
         "format": fmt, "outtmpl": os.path.join(tmpdir, f"{prefix}.%(ext)s"),
+        "extractor_args": {"youtube": {"player_client": ["ios", "android", "tv_embedded"]}},
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
